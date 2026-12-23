@@ -40,6 +40,8 @@ Damit steuern und überwachen Sie Ihren Tractive-Tracker direkt vom Handgelenk: 
 3. Tipp auf ein Tier → Schalter für **Licht**, **Ton**, **Live-Tracking**
 4. **Karte** → Vollbild: ziehen, Krone = Zoom, Doppeltipp = näher, vom Rand wischen = zurück
 
+> **Energiesparzone:** Dort führt der Tracker Licht, Ton und Live-Tracking nicht über das Internet aus, nur die Tractive-App erreicht ihn in der Nähe per Bluetooth. Die Watch-App weist darauf hin und zeigt am Schalter „wartet auf Tracker…“, solange der Tracker einen Befehl nicht bestätigt hat.
+
 ## Selbst bauen
 
 Erfordert **JDK 21** und das **Android SDK** (API 35, Build-Tools 35.0.0):
@@ -65,7 +67,7 @@ Die App nutzt die **Web-Backend-API** von Tractive (wie in Community-Projekten d
 
 - Auth (Google, wie in der offiziellen App): Google-Auth-Code aus dem Play-Services-Sign-In → `POST https://graph.tractive.com/4/auth/token/google`
 - Auth (E-Mail/Passwort): `POST https://graph.tractive.com/4/auth/token`
-- Befehle: `POST /4/tracker/{id}/command/{led_control|buzzer_control|live_tracking}`
+- Befehle: `GET /4/tracker/{id}/command/{led_control|buzzer_control|live_tracking}/{on|off}` — die Antwort `pending: true` heißt „angenommen“, ausgeführt ist der Befehl erst nach Bestätigung im Echtzeit-Channel
 - Echtzeit: NDJSON-Longpoll auf `https://channel.tractive.com/3/channel`
 - Karte: `https://tile.openstreetmap.org/{z}/{x}/{y}.png` (OpenStreetMap-Kacheln)
 

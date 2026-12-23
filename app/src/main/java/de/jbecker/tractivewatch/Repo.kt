@@ -1,9 +1,11 @@
 package de.jbecker.tractivewatch
 
 import android.content.Context
+import de.jbecker.tractivewatch.data.AppLog
 import de.jbecker.tractivewatch.data.ChannelEvent
 import de.jbecker.tractivewatch.data.ChannelSwitch
 import de.jbecker.tractivewatch.data.Position
+import de.jbecker.tractivewatch.data.REASON_POWER_SAVING
 import de.jbecker.tractivewatch.data.TractiveClient
 import de.jbecker.tractivewatch.data.TrackerUi
 import kotlinx.coroutines.CoroutineScope
@@ -17,8 +19,12 @@ import kotlinx.coroutines.launch
 /**
  * Prozessweiter Singleton ([Repo.get]): überlebt Activity-Neuerstellung, damit
  * nicht pro Activity-Instanz ein zweiter Channel-Longpoll gestartet wird.
+ * Den Konstruktor rufen sonst nur Tests auf (mit Fake-Server im [client]).
  */
-class Repo private constructor(context: Context) {
+class Repo internal constructor(
+    context: Context,
+    val client: TractiveClient = TractiveClient(context),
+) {
 
     companion object {
         @Volatile private var instance: Repo? = null
@@ -30,7 +36,6 @@ class Repo private constructor(context: Context) {
     }
 
     private val appContext = context.applicationContext
-    val client = TractiveClient(context)
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var channelJob: Job? = null
 
@@ -94,6 +99,16 @@ class Repo private constructor(context: Context) {
                 TrackerUi.pets.clear()
                 TrackerUi.pets.addAll(fresh)
             }
+            // Zuletzt, damit eine Drosselung (429) kein Haustier kostet, und im
+            // Repo-Scope: Wer sofort ein Tier öffnet, bricht die Abfrage nicht ab.
+            scope.launch {
+                for (pet in fresh) {
+                    runCatching {
+                        TrackerUi.powerSaving[pet.trackerId] =
+                            client.trackerInfo(pet.trackerId).stateReason == REASON_POWER_SAVING
+                    }
+                }
+            }
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -137,28 +152,40 @@ class Repo private constructor(context: Context) {
         ev.hardware?.let { hw ->
             if (hw.batteryLevel != null) TrackerUi.battery[id] = hw.batteryLevel
         }
-        applySwitch(id, ev.ledControl, TrackerUi.led)
-        applySwitch(id, ev.buzzerControl, TrackerUi.buzzer)
-        applySwitch(id, ev.liveTracking, TrackerUi.live)
+        // Ein Status ohne Grund beendet die Energiesparzone; Events ganz ohne
+        // Status (z. B. nur Position) sagen darüber nichts aus.
+        if (ev.trackerState != null || ev.trackerStateReason != null) {
+            TrackerUi.powerSaving[id] = ev.trackerStateReason == REASON_POWER_SAVING
+        }
+        applySwitch(id, "led", ev.ledControl)
+        applySwitch(id, "buzzer", ev.buzzerControl)
+        applySwitch(id, "live", ev.liveTracking)
     }
 
-    private fun applySwitch(id: String, s: ChannelSwitch?, map: MutableMap<String, Boolean>) {
+    private fun applySwitch(id: String, kind: String, s: ChannelSwitch?) {
         if (s == null) return
-        if (s.pending == true) return
-        if (s.remaining == 0L) {
-            map[id] = false
+        // Bis zur Bestätigung meldet Tractive den alten Zustand: nicht übernehmen
+        if (s.pending == true) {
+            TrackerUi.pending[id to kind] = true
             return
         }
-        s.active?.let { map[id] = it }
+        TrackerUi.pending.remove(id to kind)
+        // Abgelaufenes Licht/Ton bleibt bei Tractive "active", nur mit Restzeit 0.
+        // Live-Tracking läuft nicht ab: Dort bedeutet Restzeit 0 nicht "aus".
+        val active = if (kind != "live" && s.remaining == 0L) false else s.active
+        active?.let { setSwitchState(id, kind, it) }
     }
 
     /**
      * Schaltet LED/Ton/Live um. Der UI-State wird NUR bei Erfolg geändert;
      * ein Fehler wird geworfen (früher: still verschluckt, UI zeigte trotzdem "an").
+     *
+     * Erfolg heißt: Tractive hat den Befehl angenommen. Bis der Tracker ihn
+     * bestätigt, bleibt er in [TrackerUi.pending] und die UI zeigt "wartet".
      */
     suspend fun toggle(trackerId: String, kind: String) {
         val target = !switchState(trackerId, kind)
-        client.command(
+        val answer = client.command(
             trackerId,
             when (kind) {
                 "led" -> "led_control"
@@ -167,7 +194,18 @@ class Repo private constructor(context: Context) {
             },
             target,
         )
-        setSwitchState(trackerId, kind, target)
+        AppLog.record(
+            appContext,
+            "Befehl $kind=${if (target) "an" else "aus"}: pending=${answer.pending} active=${answer.active} " +
+                "energiesparzone=${TrackerUi.powerSaving[trackerId]}",
+        )
+        if (answer.pending == true) {
+            TrackerUi.pending[trackerId to kind] = true
+            setSwitchState(trackerId, kind, target)
+        } else {
+            TrackerUi.pending.remove(trackerId to kind)
+            setSwitchState(trackerId, kind, answer.active ?: target)
+        }
     }
 
     private fun switchState(id: String, kind: String): Boolean = when (kind) {

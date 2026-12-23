@@ -175,7 +175,7 @@ fun MapScreen(
                     val sub = buildList {
                         pos?.time?.let { fmtTime(it) }?.takeIf { it.isNotEmpty() }?.let { add(it) }
                         pos?.accuracy?.let { add(fmtAccuracy(it)) }
-                        if (tid != null && ui.live[tid] == true) add("LIVE")
+                        if (tid != null && ui.live[tid] == true && ui.pending[tid to "live"] != true) add("LIVE")
                     }.joinToString(" · ")
                     val away = !camera.follow && pos != null
                     Row(

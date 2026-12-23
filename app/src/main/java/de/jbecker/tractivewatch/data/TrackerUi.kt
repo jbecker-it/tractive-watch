@@ -20,6 +20,12 @@ object TrackerUi {
     val live = mutableStateMapOf<String, Boolean>()
     val position = mutableStateMapOf<String, Position>()
 
+    /** (trackerId, "led"/"buzzer"/"live") -> Befehl vom Tracker noch nicht bestätigt */
+    val pending = mutableStateMapOf<Pair<String, String>, Boolean>()
+
+    /** Energiesparzone: Dort führt der Tracker Befehle aus der Cloud nicht aus */
+    val powerSaving = mutableStateMapOf<String, Boolean>()
+
     /** null = verbindet, "live" = verbunden, "error" = getrennt */
     var channelStatus = mutableStateOf<String?>(null)
     var loading = mutableStateOf(false)
@@ -35,6 +41,8 @@ object TrackerUi {
         buzzer.clear()
         live.clear()
         position.clear()
+        pending.clear()
+        powerSaving.clear()
         channelStatus.value = null
         loading.value = false
         loadError.value = null

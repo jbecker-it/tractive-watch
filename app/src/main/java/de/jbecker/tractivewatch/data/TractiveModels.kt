@@ -77,15 +77,29 @@ data class ChannelHardware(
     @Json(name = "battery_level") val batteryLevel: Int? = null,
 )
 
+/**
+ * Zustand von LED/Ton/Live — im Channel und als Antwort auf einen Befehl.
+ * [pending] = angenommen, aber vom Tracker noch nicht bestätigt; [active] ist
+ * bis dahin der alte Zustand.
+ */
 data class ChannelSwitch(
     val active: Boolean? = null,
     val pending: Boolean? = null,
     val remaining: Long? = null,
 )
 
+data class TrackerInfo(
+    @Json(name = "state_reason") val stateReason: String? = null,
+)
+
+/** `state_reason` / `tracker_state_reason`, solange der Tracker in der Energiesparzone ist */
+const val REASON_POWER_SAVING = "POWER_SAVING"
+
 data class ChannelEvent(
     val message: String? = null,
     @Json(name = "tracker_id") val trackerId: String? = null,
+    @Json(name = "tracker_state") val trackerState: String? = null,
+    @Json(name = "tracker_state_reason") val trackerStateReason: String? = null,
     val position: ChannelPosition? = null,
     val hardware: ChannelHardware? = null,
     @Json(name = "led_control") val ledControl: ChannelSwitch? = null,

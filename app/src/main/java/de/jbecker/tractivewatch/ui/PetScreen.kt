@@ -74,6 +74,12 @@ fun PetScreen(
         }
     }
 
+    fun status(kind: String): String? = when {
+        busy == kind -> "sende…"
+        tid != null && ui.pending[tid to kind] == true -> "wartet auf Tracker…"
+        else -> null
+    }
+
     WearList {
         if (pet == null || tid == null) {
             item { Header("Kein Tracker") }
@@ -94,12 +100,18 @@ fun PetScreen(
             Note(if (parts.isEmpty()) "Keine Daten" else parts.joinToString(" · "))
         }
 
+        // Vor den Schaltern: Hier hilft auch kein erneutes Tippen. Die
+        // Tractive-App erreicht den Tracker dort in der Nähe per Bluetooth.
+        if (ui.powerSaving[tid] == true) {
+            item { Note("Energiesparzone: Schalten nur per Tractive-App") }
+        }
+
         item {
             CommandSwitch(
                 "Licht (LED)",
                 checked = ui.led[tid] == true,
                 enabled = busy == null,
-                secondary = if (busy == "led") "sende…" else null,
+                secondary = status("led"),
             ) { send("led") }
         }
         item {
@@ -107,7 +119,7 @@ fun PetScreen(
                 "Ton",
                 checked = ui.buzzer[tid] == true,
                 enabled = busy == null,
-                secondary = if (busy == "buzzer") "sende…" else null,
+                secondary = status("buzzer"),
             ) { send("buzzer") }
         }
         item {
@@ -115,7 +127,7 @@ fun PetScreen(
                 "Live-Tracking",
                 checked = ui.live[tid] == true,
                 enabled = busy == null,
-                secondary = if (busy == "live") "sende…" else null,
+                secondary = status("live"),
             ) { send("live") }
         }
 

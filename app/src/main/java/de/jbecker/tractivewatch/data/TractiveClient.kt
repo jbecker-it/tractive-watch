@@ -35,13 +35,16 @@ class NoCredentialsError : Exception("Keine Zugangsdaten gespeichert")
 
 class ReauthRequiredError : Exception("Anmeldung abgelaufen – bitte erneut anmelden")
 
-class TractiveClient(context: Context) {
-
-    private val store = CredentialsStore(context)
-    private val http = OkHttpClient.Builder()
+class TractiveClient(
+    context: Context,
+    // Nur Tests übergeben einen eigenen Client (Fake-Server)
+    private val http: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
-        .build()
+        .build(),
+) {
+
+    private val store = CredentialsStore(context)
     // EXPLIZITER Kotlin-Adapter: ohne ihn kann Moshi unsere Data-Classes
     // nicht serialisieren ("Cannot serialize Kotlin type ..." — Login-Bug v1.9)
     private val moshi = Moshi.Builder().add(KotlinJsonAdapterFactory()).build()
@@ -222,6 +225,9 @@ class TractiveClient(context: Context) {
     // ---------- Daten ----------
 
     suspend fun trackableObjects(): List<TrackableObjectSummary> {
+        // Setzt userId. Sonst geht die erste Anfrage nach abgelaufenem Token an
+        // "user/null/…" und schlägt trotz gültiger Zugangsdaten fehl.
+        ensureAuth()
         val body = apiGet("user/${userId}/trackable_objects")
         val type = Types.newParameterizedType(List::class.java, TrackableObjectSummary::class.java)
         return moshi.adapter<List<TrackableObjectSummary>>(type).fromJson(body) ?: emptyList()
@@ -238,15 +244,25 @@ class TractiveClient(context: Context) {
         moshi.adapter(PosReport::class.java).fromJson(apiGet("device_pos_report/$trackerId"))
             ?: throw TractiveApiError(-1, "Unerwartete Antwort")
 
+    suspend fun trackerInfo(trackerId: String): TrackerInfo =
+        moshi.adapter(TrackerInfo::class.java).fromJson(apiGet("tracker/$trackerId"))
+            ?: throw TractiveApiError(-1, "Unerwartete Antwort")
+
     // ---------- Befehle ----------
 
     /**
      * LED / Ton / Live-Tracking. Die Tractive-API erwartet dafür GET
      * (wie die Referenz-Implementierung aiotractive) — v1.14 und älter
      * schickten POST und bekamen eine Nicht-JSON-Fehlerantwort.
+     *
+     * HTTP 200 heißt nur "angenommen": Ob der Tracker den Befehl ausgeführt
+     * hat, sagt [ChannelSwitch.pending] in der Antwort bzw. später im Channel.
      */
-    suspend fun command(trackerId: String, kind: String, on: Boolean) {
-        apiGet("tracker/$trackerId/command/$kind/" + (if (on) "on" else "off"))
+    suspend fun command(trackerId: String, kind: String, on: Boolean): ChannelSwitch {
+        val body = apiGet("tracker/$trackerId/command/$kind/" + (if (on) "on" else "off"))
+        // Der Befehl ist hier schon angenommen: unlesbare Antwort ist kein Fehler
+        return runCatching { moshi.adapter(ChannelSwitch::class.java).fromJson(body) }.getOrNull()
+            ?: ChannelSwitch()
     }
 
     fun logout() {
